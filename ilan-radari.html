@@ -414,6 +414,16 @@ textarea.rin{height:auto;padding:8px 12px;resize:vertical;font:14px/20px var(--b
 .pcell h4{margin:0 0 12px;font:500 12px/16px var(--body);color:var(--muted)}
 /* Çizgi grafik: çizim alanı esner, çizgi kalınlığı sabit kalır; noktalar ve değerler HTML olarak üstüne konur */
 .lc{position:relative;height:152px;margin-top:24px;border-bottom:1px solid var(--line)}
+/* Zaman grafiği: üzerine gelinen haftanın değeri. Hücreler grafiğin sütun aralığıyla hizalı (sütunda 8px boşluk, çizgide boşluksuz) */
+.tlw{position:relative;display:flex;flex-direction:column;gap:12px}
+.tl-hov{position:absolute;inset:0;display:flex;gap:8px}
+.tl-hov.tight{gap:0}
+.tl-hov span{flex:1 1 0;min-width:0;position:relative;border-radius:4px;transition:background-color .15s var(--ease)}
+.tl-hov span:hover,.tl-hov span:active{background:rgba(255,255,255,.05)}
+.tl-hov span:hover::after,.tl-hov span:active::after{content:attr(data-tip);position:absolute;top:4px;left:50%;transform:translateX(-50%);z-index:3;white-space:nowrap;
+  font:500 12px/16px var(--body);color:var(--fg);background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:4px 8px;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:none}
+.tl-hov span.l:hover::after,.tl-hov span.l:active::after{left:0;transform:none}
+.tl-hov span.r:hover::after,.tl-hov span.r:active::after{left:auto;right:0;transform:none}
 .lc svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .lc-pt{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--c)}
 .lc-pt.end{width:8px;height:8px;margin:-4px 0 0 -4px;box-shadow:0 0 0 2px var(--surface)}
@@ -476,7 +486,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visibl
   .frow{grid-template-columns:112px minmax(0,1fr) 80px;gap:8px;font-size:12px}
   .two{grid-template-columns:minmax(0,1fr)}
   .report{padding:16px}
-  .cols,.xl{gap:4px}
+  .cols,.xl,.tl-hov:not(.tight){gap:4px}
   .xl span:nth-child(even){visibility:hidden}
   .xl span{overflow:visible}
 }
@@ -1262,18 +1272,23 @@ function secTimeline(A,pdf){
   const keys=[...m.keys(),...(mode==="cum"?rm.keys():[])].sort();let cur=new Date(keys[0]+"T12:00:00");const end=keys[keys.length-1];const weeks=[];
   while(isoLocal(cur)<=end){weeks.push(isoLocal(cur));cur.setDate(cur.getDate()+7);}
   const W=weeks.slice(-16),labels=W.map(w=>trDate(w).slice(0,5)),more=weeks.length>16?" (son 16 hafta)":"";
+  /* Üzerine gelince değer: grafiğin ve tarih etiketlerinin üstünde hafta başına görünmez bir hücre; PDF'e girmez */
+  const hov=(tips,tight)=>pdf?"":`<div class="tl-hov${tight?" tight":""}" aria-hidden="true">${tips.map((t,i)=>`<span class="${i<2?"l":i>=tips.length-2?"r":""}" data-tip="${esc(t)}"></span>`).join("")}</div>`;
+  const wrap=(chart,tips,tight)=>`<div class="tlw">${chart}${hov(tips,tight)}</div>`;
   if(mode==="cum"){
     let ca=0,cr=0;const accA=[],accR=[];weeks.forEach(w=>{ca+=m.get(w)||0;cr+=rm.get(w)||0;accA.push(ca);accR.push(cr);});
-    return blk(T,lineChart(labels,[{vals:accA.slice(-16),c:P.neutral},{vals:accR.slice(-16),c:P.pink,key:true}],pdf,false)+`
+    const a16=accA.slice(-16),r16=accR.slice(-16);
+    return blk(T,wrap(lineChart(labels,[{vals:a16,c:P.neutral},{vals:r16,c:P.pink,key:true}],pdf,false),W.map((w,i)=>`${trDate(w)} haftası sonuna kadar: ${a16[i]} başvuru · ${r16[i]} yanıt`),true)+`
       <div class="legend"><span><i style="background:${P.neutral}"></i>Toplam başvuru</span><span><i style="background:${P.pink}"></i>Yanıt alınan başvuru</span></div>
       <p class="rnote">Her haftanın sonundaki toplamlar${more}. Yanıt tarihi, başvuruya eklenen ilk süreç adımının tarihidir.</p>`,"",tools);
   }
   const vals=W.map(w=>m.get(w)||0),note=`<p class="rnote">Haftalık başvuru sayısı; etiket haftanın pazartesisidir${more}.</p>`;
-  if(mode==="line") return blk(T,lineChart(labels,[{vals,c:P.pink,key:true}],pdf,true)+note,"",tools);
+  const tips=W.map((w,i)=>`${trDate(w)} haftası: ${vals[i]} başvuru`);
+  if(mode==="line") return blk(T,wrap(lineChart(labels,[{vals,c:P.pink,key:true}],pdf,true),tips,true)+note,"",tools);
   const mx=Math.max(...vals,1);
-  return blk(T,`
+  return blk(T,wrap(`
     <div class="cols">${vals.map((v,i)=>`<div class="col${i===W.length-1?" key":""}"><span class="v">${v||""}</span><div class="b" style="height:${Math.round(v/mx*120)}px"></div></div>`).join("")}</div>
-    <div class="xl">${labels.map(l=>`<span>${l}</span>`).join("")}</div>${note}`,"",tools);
+    <div class="xl">${labels.map(l=>`<span>${l}</span>`).join("")}</div>`,tips,false)+note,"",tools);
 }
 function secList(A,pdf){
   const head=`<colgroup><col style="width:22%"><col style="width:31%"><col style="width:11%"><col style="width:12%"><col style="width:13%"><col style="width:11%"></colgroup>
